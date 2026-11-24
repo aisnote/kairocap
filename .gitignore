@@ -1,0 +1,10 @@
+# build output
+build/
+*.obj
+*.pdb
+*.ilk
+# written at run time next to the exe
+screencap.ini
+captures/
+# demo output (tools/demo regenerates it)
+demo_out/
