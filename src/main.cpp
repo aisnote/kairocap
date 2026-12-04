@@ -1,5 +1,6 @@
-// ScreenCap - cursor-less screen recording with interaction data, and the
+// KairoCap - cursor-less screen recording with interaction data, and the
 // "成片" step that turns a recording into a polished video with KairoFrame.
+#include "mcp.h"
 #include "polish.h"
 #include "recorder.h"
 
@@ -22,6 +23,8 @@ namespace {
 
 constexpr UINT WM_APP_STOPPED = WM_APP + 1;
 constexpr UINT WM_APP_POLISHED = WM_APP + 2;
+constexpr UINT WM_APP_MCP = WM_APP + 3;      // lParam: a std::function<void()>* to run here (sent, so the caller waits)
+constexpr UINT WM_APP_MCP_END = WM_APP + 4;  // the MCP client is gone: save what is recording, then quit
 constexpr UINT_PTR kTimer = 1;
 enum : int { IDC_START = 101, IDC_PAUSE, IDC_STOP, IDC_AUDIO, IDC_POLISH, IDC_OPEN, IDC_STATUS };
 constexpr int kButtons = 6;
@@ -37,6 +40,7 @@ HWND g_btn[kButtons] = {};
 HWND g_status = nullptr;
 HFONT g_font = nullptr;
 bool g_closing = false;
+bool g_mcp = false;  // started as an MCP server: the panel shows only while recording or polishing
 
 int Scale(int v, UINT dpi) { return MulDiv(v, static_cast<int>(dpi), 96); }
 
@@ -141,6 +145,11 @@ void Refresh() {
   }
   if (!s.lastError.empty() && s.state != RecState::Idle) line2 += L"  ⚠ " + s.lastError;
   SetTextIfChanged(g_status, line2.empty() ? line1 : line1 + L"\n" + line2);
+  if (g_mcp) {  // the person always sees when an agent records (the panel is never in the picture)
+    HWND panel = GetParent(g_status);
+    const bool want = s.state != RecState::Idle || polishing;
+    if (want != (IsWindowVisible(panel) != FALSE)) ShowWindow(panel, want ? SW_SHOWNOACTIVATE : SW_HIDE);
+  }
 }
 
 void OpenFolder() {
@@ -207,7 +216,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       switch (LOWORD(wp)) {
         case IDC_START: {
           std::wstring err;
-          if (!g_rec->Start(&err)) MessageBoxW(hwnd, err.c_str(), L"ScreenCap", MB_ICONERROR | MB_TOPMOST);
+          if (!g_rec->Start(&err)) MessageBoxW(hwnd, err.c_str(), L"KairoCap", MB_ICONERROR | MB_TOPMOST);
           break;
         }
         case IDC_PAUSE:
@@ -237,6 +246,17 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       if (g_polishThread.joinable()) g_polishThread.join();
       Refresh();
       return 0;
+    case WM_APP_MCP:
+      (*reinterpret_cast<const std::function<void()>*>(lp))();
+      Refresh();
+      return 0;
+    case WM_APP_MCP_END: {
+      g_closing = true;
+      const sc::RecState st = g_rec->Stats().state;
+      if (st == sc::RecState::Idle) DestroyWindow(hwnd);
+      else if (st != sc::RecState::Stopping) g_rec->StopAsync(hwnd, WM_APP_STOPPED);
+      return 0;
+    }
     case WM_DPICHANGED: {
       const RECT* r = reinterpret_cast<const RECT*>(lp);
       SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
@@ -246,6 +266,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_CLOSE: {
       const sc::RecState st = g_rec->Stats().state;
+      if (g_mcp) {  // the server stays for its client: closing the panel only stops a recording
+        if (st == sc::RecState::Running || st == sc::RecState::Paused) g_rec->StopAsync(hwnd, WM_APP_STOPPED);
+        else if (st == sc::RecState::Idle) ShowWindow(hwnd, SW_HIDE);
+        return 0;
+      }
       if (st == sc::RecState::Idle) {
         DestroyWindow(hwnd);
       } else {
@@ -455,6 +480,98 @@ int RunSelfTest(const SelfTestOptions& opt) {
   return rc;
 }
 
+// The control panel: top-right corner of the primary display, never activated,
+// kept out of every capture. Not shown yet.
+HWND CreatePanel(HINSTANCE inst) {
+  WNDCLASSEXW wc = {sizeof(wc)};
+  wc.lpfnWndProc = WndProc;
+  wc.hInstance = inst;
+  wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+  wc.lpszClassName = L"KairoCapPanel";
+  wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+  RegisterClassExW(&wc);
+
+  // Size for the primary monitor's DPI, top-right corner of its work area.
+  POINT origin = {0, 0};
+  HMONITOR mon = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+  UINT dpi = 96, dpiY = 96;
+  GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dpi, &dpiY);
+  const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
+  const DWORD exStyle = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+  SIZE cs = ClientSizeFor(dpi);
+  RECT rc = {0, 0, cs.cx, cs.cy};
+  AdjustWindowRectExForDpi(&rc, style, FALSE, exStyle, dpi);
+  MONITORINFO mi = {sizeof(mi)};
+  GetMonitorInfoW(mon, &mi);
+  const int w = rc.right - rc.left, h = rc.bottom - rc.top;
+  const int x = mi.rcWork.right - w - Scale(16, dpi), y = mi.rcWork.top + Scale(16, dpi);
+  HWND hwnd = CreateWindowExW(exStyle, wc.lpszClassName, L"KairoCap 录屏", style, x, y, w, h,
+                              nullptr, nullptr, inst, nullptr);
+  // Keep the control panel itself out of every capture (Win10 2004+).
+  if (hwnd) SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+  return hwnd;
+}
+
+// kairocap.exe mcp [--synthetic]: the tools for agents over stdio. The panel
+// and the recorder are the window program's own; the panel shows only while a
+// recording or a polish runs. One recorder on the machine: when another
+// KairoCap already has it, only the screenshot and session tools work here.
+int RunMcp(HINSTANCE inst, bool synthetic) {
+  g_mcp = true;
+  CreateMutexW(nullptr, TRUE, L"Local\\KairoCapSingleInstance");
+  const bool owner = GetLastError() != ERROR_ALREADY_EXISTS;
+  sc::Recorder rec(sc::LoadConfig());
+  if (synthetic) rec.UseSyntheticCapture();
+  g_rec = &rec;
+  HWND hwnd = CreatePanel(inst);
+  if (!hwnd) return 1;
+  bool hooked = false;
+  sc::McpHost host;
+  host.rec = owner ? &rec : nullptr;
+  host.panel = hwnd;
+  host.stoppedMsg = WM_APP_STOPPED;
+  host.prepare = [&] {  // on the window's thread, like the window program's start-up
+    if (!hooked) hooked = rec.Init(hwnd, true);
+    return hooked;
+  };
+  host.onUi = [hwnd](const std::function<void()>& f) {
+    SendMessageW(hwnd, WM_APP_MCP, 0, reinterpret_cast<LPARAM>(&f));
+  };
+  host.beginPolish = [] {
+    std::lock_guard<std::mutex> l(g_polishM);
+    if (g_polishing) return false;
+    g_polishing = true;
+    g_polishText = L"成片：准备中…";
+    return true;
+  };
+  host.polishStatus = [](const std::wstring& text) {
+    std::lock_guard<std::mutex> l(g_polishM);
+    g_polishText = text;
+  };
+  host.endPolish = [hwnd](const std::wstring& text) {
+    {
+      std::lock_guard<std::mutex> l(g_polishM);
+      g_polishText = text;
+      g_polishing = false;
+    }
+    PostMessageW(hwnd, WM_APP_POLISHED, 0, 0);
+  };
+  host.stopped = [hwnd] { PostMessageW(hwnd, WM_APP_MCP_END, 0, 0); };
+  std::thread server([&host] { sc::McpServe(host); });
+
+  MSG m;
+  while (GetMessageW(&m, nullptr, 0, 0) > 0) {
+    TranslateMessage(&m);
+    DispatchMessageW(&m);
+  }
+  server.join();  // it ended first (stdin closed), so this returns at once
+  rec.Shutdown();
+  g_rec = nullptr;
+  if (g_polishThread.joinable()) g_polishThread.detach();
+  return 0;
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
@@ -464,7 +581,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
 
   int argc = 0;
   LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-  // screencap.exe --selftest [outDir] [--synthetic] [--seconds N] [--chunk S]
+  // kairocap.exe --selftest [outDir] [--synthetic] [--seconds N] [--chunk S]
   //                          [--quality standard|high|lossless] [--audio] [--keys]
   if (argc >= 2 && wcscmp(argv[1], L"--selftest") == 0) {
     SelfTestOptions opt;
@@ -483,7 +600,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     timeEndPeriod(1);
     return rc;
   }
-  // screencap.exe polish [sessionDir] [--zoom Z | --no-zoom] [--idle auto|speed|cut|off]
+  // kairocap.exe polish [sessionDir] [--zoom Z | --no-zoom] [--idle auto|speed|cut|off]
   //   [--idle-min S] [--idle-speed X] [--no-trim] [--width W] [--cursor-scale X]
   //   [--smooth MS] [--no-ripple] [--quality draft|standard|high] [--no-render]
   if (argc >= 2 && wcscmp(argv[1], L"polish") == 0) {
@@ -526,47 +643,28 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     fflush(stdout);
     return r.ok ? 0 : 1;
   }
+  // kairocap.exe mcp [--synthetic]: an MCP server over stdio (see mcp.h)
+  if (argc >= 2 && wcscmp(argv[1], L"mcp") == 0) {
+    const bool synthetic = argc >= 3 && wcscmp(argv[2], L"--synthetic") == 0;
+    LocalFree(argv);
+    const int rc = RunMcp(inst, synthetic);
+    timeEndPeriod(1);
+    return rc;
+  }
   LocalFree(argv);
 
-  CreateMutexW(nullptr, TRUE, L"Local\\ScreenCapSingleInstance");
+  CreateMutexW(nullptr, TRUE, L"Local\\KairoCapSingleInstance");
   if (GetLastError() == ERROR_ALREADY_EXISTS) {
-    MessageBoxW(nullptr, L"ScreenCap 已在运行。", L"ScreenCap", MB_ICONINFORMATION | MB_TOPMOST);
+    MessageBoxW(nullptr, L"KairoCap 已在运行。", L"KairoCap", MB_ICONINFORMATION | MB_TOPMOST);
     return 0;
   }
 
-  WNDCLASSEXW wc = {sizeof(wc)};
-  wc.lpfnWndProc = WndProc;
-  wc.hInstance = inst;
-  wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-  wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
-  wc.lpszClassName = L"ScreenCapPanel";
-  wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-  RegisterClassExW(&wc);
-
-  // Size for the primary monitor's DPI, top-right corner of its work area.
-  POINT origin = {0, 0};
-  HMONITOR mon = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
-  UINT dpi = 96, dpiY = 96;
-  GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dpi, &dpiY);
-  const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
-  const DWORD exStyle = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-  SIZE cs = ClientSizeFor(dpi);
-  RECT rc = {0, 0, cs.cx, cs.cy};
-  AdjustWindowRectExForDpi(&rc, style, FALSE, exStyle, dpi);
-  MONITORINFO mi = {sizeof(mi)};
-  GetMonitorInfoW(mon, &mi);
-  const int w = rc.right - rc.left, h = rc.bottom - rc.top;
-  const int x = mi.rcWork.right - w - Scale(16, dpi), y = mi.rcWork.top + Scale(16, dpi);
-
   sc::Recorder rec(sc::LoadConfig());
   g_rec = &rec;
-  HWND hwnd = CreateWindowExW(exStyle, wc.lpszClassName, L"ScreenCap 录屏", style, x, y, w, h,
-                              nullptr, nullptr, inst, nullptr);
+  HWND hwnd = CreatePanel(inst);
   if (!hwnd) return 1;
-  // Keep the control panel itself out of every capture (Win10 2004+).
-  SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
   if (!rec.Init(hwnd, true)) {
-    MessageBoxW(hwnd, L"无法安装全局鼠标钩子。", L"ScreenCap", MB_ICONERROR | MB_TOPMOST);
+    MessageBoxW(hwnd, L"无法安装全局鼠标钩子。", L"KairoCap", MB_ICONERROR | MB_TOPMOST);
     return 1;
   }
   ShowWindow(hwnd, SW_SHOWNOACTIVATE);

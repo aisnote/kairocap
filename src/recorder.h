@@ -10,6 +10,7 @@
 #include <bitset>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <future>
 #include <map>
 #include <mutex>
@@ -79,6 +80,9 @@ class Recorder {
   void StopAsync(HWND notify, UINT msg);  // posts msg to notify when saved
   void StopBlocking();
   void SetAudio(bool on);  // records computer sound + microphone while the session runs
+  // Changes the settings of the next recording (the MCP tools' display, quality, keyboard switch).
+  // Only while idle: false otherwise.
+  bool Configure(const std::function<void(Config&)>& change);
   RecStats Stats();
   const Config& config() const { return cfg_; }
   void InjectRaw(UINT msg, POINT pt, DWORD mouseData);

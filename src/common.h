@@ -39,7 +39,7 @@ struct Config {
   std::wstring audioMicDevice;      // part of a recording device name, empty = default device
 };
 
-// Reads screencap.ini next to the exe (creates it with defaults if missing).
+// Reads kairocap.ini next to the exe (creates it with defaults if missing).
 Config LoadConfig();
 std::string ConfigToJson(const Config& c);
 
@@ -51,6 +51,7 @@ int64_t MsToQpc(int64_t ms);
 void SleepUntilQpc(int64_t target);
 
 std::wstring ExeDir();
+std::wstring IniPath();  // kairocap.ini next to the exe (an older screencap.ini there is renamed to it)
 std::string ToUtf8(const std::wstring& w);
 std::wstring FromUtf8(const std::string& s);
 std::string JsonQuote(const std::string& utf8);

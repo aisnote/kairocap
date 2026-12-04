@@ -1,4 +1,4 @@
-# ScreenCap — 无鼠标录屏 + 鼠标/交互数据记录 + 自动成片
+# KairoCap — 无鼠标录屏 + 鼠标/交互数据记录 + 自动成片
 
 Windows 原生录屏工具：录一整段**不含鼠标**的视频，同时把鼠标轨迹、点击、滚轮、光标形状、点击到的界面元素、声音都按同一条时间轴记录下来。点「成片」就用这些数据自动剪辑出最终视频：点击处平滑放大、重绘平滑的鼠标、去掉空闲片段（由 KairoFrame 渲染）。
 
@@ -9,7 +9,7 @@ Windows 原生录屏工具：录一整段**不含鼠标**的视频，同时把�
 ```bat
 build.bat        :: 需要 VS 2019+ C++ 工作负载，Windows 10 SDK 19041+
 ```
-输出 `build\screencap.exe`，单文件，静态 CRT，不依赖其他 DLL。
+输出 `build\kairocap.exe`，单文件，静态 CRT，不依赖其他 DLL。
 
 ## 使用
 
@@ -36,7 +36,7 @@ build.bat        :: 需要 VS 2019+ C++ 工作负载，Windows 10 SDK 19041+
 
 ## 成片：自动剪辑成最终视频
 
-录完点「成片」，或者在命令行运行 `screencap.exe polish [录制目录]`（不写目录时用最新一次录制）。ScreenCap 会在录制目录里生成一个 KairoFrame 工程 `index.html`，直接引用录到的视频、光标图片和 WAV，不复制任何文件；然后调用 [KairoFrame](https://github.com/aisnote/kairoframe) 渲染出 `polished.mp4`。
+录完点「成片」，或者在命令行运行 `kairocap.exe polish [录制目录]`（不写目录时用最新一次录制）。KairoCap 会在录制目录里生成一个 KairoFrame 工程 `index.html`，直接引用录到的视频、光标图片和 WAV，不复制任何文件；然后调用 [KairoFrame](https://github.com/aisnote/kairoframe) 渲染出 `polished.mp4`。
 
 做了哪些处理：
 - **自动放大**：点击前约 0.6 秒平滑放大到 2 倍，对准被点的控件（用录到的控件矩形；没有就对准点击位置）。几秒内的连续点击算一个镜头，镜头会平移到每次点击的位置。鼠标走出画面时镜头会跟随，最后一次点击后约 1.4 秒缩回全屏。打开了键盘活动时，打字也会放大到输入框。镜头不会移出画面边缘。
@@ -53,7 +53,7 @@ build.bat        :: 需要 VS 2019+ C++ 工作负载，Windows 10 SDK 19041+
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/aisnote/kairoframe/main/install.ps1 | iex"
 ```
 
-可调参数在 `screencap.ini` 的 `[polish]` 一节，命令行参数优先：
+可调参数在 `kairocap.ini` 的 `[polish]` 一节，命令行参数优先：
 
 | ini | 命令行 | 默认 | 说明 |
 |---|---|---|---|
@@ -70,6 +70,34 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubus
 | `RenderQuality` | `--quality draft\|standard\|high` | standard | KairoFrame 渲染质量 |
 | `KairoFramePath` | | 空 | kairoframe.exe 的位置，空 = PATH，然后 `%LOCALAPPDATA%\KairoFrame\bin` |
 | | `--no-render` | | 只生成 index.html，不渲染 |
+
+## 给 AI agent 用：MCP
+
+`kairocap.exe mcp` 是一个 MCP 服务器（stdio），Claude Code 等 agent 接上之后可以截图、录屏、成片、读录制结果。
+
+接到 Claude Code（`-s user`：所有项目都能用）：
+```
+claude mcp add -s user kairocap -- C:\路径\kairocap.exe mcp
+```
+其他客户端（Claude Desktop 等）在配置文件里加：
+```json
+{ "mcpServers": { "kairocap": { "command": "C:\\路径\\kairocap.exe", "args": ["mcp"] } } }
+```
+
+| 工具 | 作用 |
+|---|---|
+| `screenshot` | 截图，直接返回图片。默认截前台窗口所在的显示器；也可以指定显示器（`monitor`）、窗口（`window`：标题或进程名的一部分，或 hwnd）、区域（`region`）。窗口是让它自己画出来的，被别的窗口挡住也能截全。默认不含鼠标（`include_cursor` 打开）；长边缩到 `max_size`（默认 1568），返回缩放比例和对应的桌面矩形，方便换算坐标；可选 JPEG、另存到文件 |
+| `list_monitors` / `list_windows` | 显示器（编号和录屏用的一致）、可见窗口（标题、进程、位置） |
+| `start_recording` | 开始录屏：`monitor`、`audio`（电脑声音 + 麦克风）、`keyboard_activity`、`quality` |
+| `pause_recording` / `resume_recording` / `stop_recording` | 暂停、继续、结束（等文件写完才返回，给出录制目录） |
+| `recording_status` | 状态、时长、帧数、快照数 |
+| `polish` | 自动成片（同「成片」按钮），可调 `zoom`、`idle`、`width`、`quality`；渲染时发进度通知 |
+| `list_sessions` / `session_summary` | 录过的内容；某次录制的每个点击：时间、位置、窗口、点到的控件名称和类型、对应的无损快照 |
+
+- agent 录屏时，控制小窗会出现在屏幕上（显示「● 录制中」，本身不会被录进去），你可以随时点「结束」；不录的时候小窗隐藏。
+- 一台电脑同时只有一个录制器：已经开着 KairoCap 窗口（或另一个 MCP 服务器）时，这里只能截图和读录制结果。
+- agent 断开时，正在录的内容会先保存好再退出。
+- 锁屏或远程桌面断开时读不到屏幕，整屏截图是黑的（结果里会说明）；单个窗口通常还能截。
 
 ## 画质与空间（4K，30fps）
 
@@ -92,7 +120,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubus
 - WAV 文件头每秒更新一次，程序崩溃时已录的部分也能正常播放。
 - 找不到设备时只在记录里写 `audio_error`，状态栏显示 ✗，录屏不受影响。
 
-## 配置 `screencap.ini`（exe 同目录，首次运行自动生成，缺的项会自动补上）
+## 配置 `kairocap.ini`（exe 同目录，首次运行自动生成，缺的项会自动补上）
 
 ```ini
 [capture]
@@ -162,7 +190,7 @@ t_us,segment,file,video_frame,pts_us,changed,present_t_us,dropped
 ## 自测
 
 ```bat
-build\screencap.exe --selftest <输出目录> [--seconds N] [--chunk 秒] [--quality standard|high|lossless] [--audio] [--keys] [--synthetic]
+build\kairocap.exe --selftest <输出目录> [--seconds N] [--chunk 秒] [--quality standard|high|lossless] [--audio] [--keys] [--synthetic]
 ```
 不产生真实鼠标或键盘输入，用合成事件走完整流程：3 次点击、滚轮、鼠标移动、一次暂停和继续。加 `--keys` 时还有 5 次按键。结果写到 `<输出目录>\selftest.txt`，包括视频帧数（含预期值）、MP4 个数和每分钟大小、丢帧、快照、各类事件计数、实际用的编码器，加 `--audio` 时还有每个 WAV 的峰值音量。
 `--synthetic` 用软件生成的 4K 画面代替显示器，适用于没有活动桌面的环境。
@@ -177,7 +205,7 @@ build\screencap.exe --selftest <输出目录> [--seconds N] [--chunk 秒] [--qua
 
 ## 已知限制
 
-- 被录程序如果以管理员身份运行，ScreenCap 也要以管理员身份运行，否则收不到该窗口上的鼠标事件，也查不到它的控件。
+- 被录程序如果以管理员身份运行，KairoCap 也要以管理员身份运行，否则收不到该窗口上的鼠标事件，也查不到它的控件。
 - 只录一个显示器。鼠标移到其他显示器上时，事件照常记录（`on_recorded_monitor:false`），但没有画面和快照。
 - 锁屏、UAC 安全桌面期间无法截图，期间的帧记为 `capture_failed`。
 - 旋转显示器和奇数分辨率显示器无法用硬件编码，画面会改存 PNG（很大）。

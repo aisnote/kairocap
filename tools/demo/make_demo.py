@@ -1,8 +1,8 @@
-"""Builds a simulated ScreenCap session to demo the polish step.
+"""Builds a simulated KairoCap session to demo the polish step.
 
 1. writes a mock "settings app" as a KairoFrame project (4K, no cursor), timed
    to the interaction below, which KairoFrame renders as the screen video;
-2. writes session.json / events.jsonl / video_index.csv the way ScreenCap
+2. writes session.json / events.jsonl / video_index.csv the way KairoCap
    records them (mouse path, clicks, typing, UI element rects).
 
 usage: python make_demo.py <out_dir>   (then render <out_dir>/mock with kairoframe; see README.md)
@@ -132,7 +132,7 @@ open(os.path.join(OUT, "mock", "index.html"), "w", encoding="utf-8").write(html)
 sess = os.path.join(OUT, "session_demo")
 for d in ("video", "audio", "clicks", "cursors"):
     os.makedirs(os.path.join(sess, d), exist_ok=True)
-json.dump({"format": "screencap-session", "version": 1, "config": {"video_fps": FPS},
+json.dump({"format": "kairocap-session", "version": 1, "config": {"video_fps": FPS},
            "monitors": [{"display": 1, "recorded": True, "rect": [0, 0, 3840, 2160], "width": 3840,
                          "height": 2160, "primary": True, "dpi": 192}]},
           open(os.path.join(sess, "session.json"), "w"), indent=1)

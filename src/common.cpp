@@ -66,6 +66,13 @@ std::wstring ExeDir() {
   return slash == std::wstring::npos ? L"." : p.substr(0, slash);
 }
 
+std::wstring IniPath() {
+  const std::wstring ini = ExeDir() + L"\\kairocap.ini";
+  // The settings of the program's earlier name (ScreenCap) carry over.
+  if (GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES) MoveFileW((ExeDir() + L"\\screencap.ini").c_str(), ini.c_str());
+  return ini;
+}
+
 std::string ToUtf8(const std::wstring& w) {
   if (w.empty()) return {};
   int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
@@ -120,7 +127,7 @@ std::string RectJson(const RECT& r) {
 
 Config LoadConfig() {
   Config c;
-  std::wstring ini = ExeDir() + L"\\screencap.ini";
+  std::wstring ini = IniPath();
   if (GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES) {
     // Create as UTF-16 so the profile API keeps non-ASCII paths intact.
     HANDLE f = CreateFileW(ini.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,

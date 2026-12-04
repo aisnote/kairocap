@@ -4,6 +4,7 @@ build/
 *.pdb
 *.ilk
 # written at run time next to the exe
+kairocap.ini
 screencap.ini
 captures/
 # demo output (tools/demo regenerates it)

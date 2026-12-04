@@ -5,7 +5,7 @@
 
 namespace sc {
 
-// How a recording is turned into a finished video ([polish] in screencap.ini).
+// How a recording is turned into a finished video ([polish] in kairocap.ini).
 struct PolishOptions {
   bool autoZoom = true;
   double zoom = 2.0;            // zoom level on clicks (2.0 = lossless for a 4K source at 1080p)
@@ -22,7 +22,7 @@ struct PolishOptions {
   std::wstring kairoframe;      // path to kairoframe.exe; empty = PATH, then %LOCALAPPDATA%\KairoFrame\bin
 };
 
-PolishOptions LoadPolishOptions();  // reads / completes the [polish] section of screencap.ini
+PolishOptions LoadPolishOptions();  // reads / completes the [polish] section of kairocap.ini
 
 struct PolishResult {
   bool ok = false;

@@ -393,6 +393,13 @@ void Recorder::Resume() {
   recCv_.notify_all();
 }
 
+bool Recorder::Configure(const std::function<void(Config&)>& change) {
+  std::lock_guard<std::mutex> l(sessM_);
+  if (state_.load() != RecState::Idle) return false;
+  change(cfg_);
+  return true;
+}
+
 void Recorder::SetAudio(bool on) {
   audioOn_ = on;
   std::lock_guard<std::mutex> g(sessM_);

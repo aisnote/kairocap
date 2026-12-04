@@ -130,7 +130,7 @@ void Session::WriteMeta(const std::string& endJson) {
   const int64_t unixMs = (static_cast<int64_t>(u.QuadPart) - 116444736000000000LL) / 10000;
 
   JObj o;
-  o.Str("format", "screencap-session")
+  o.Str("format", "kairocap-session")
       .Num("version", 1)
       .Str("start_local", Iso(ToLocal(startFt_)))
       .Num("start_unix_ms", unixMs)

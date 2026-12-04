@@ -662,7 +662,7 @@ const char* kArrowSvg =
 
 PolishOptions LoadPolishOptions() {
   PolishOptions o;
-  const std::wstring ini = ExeDir() + L"\\screencap.ini";
+  const std::wstring ini = IniPath();
   static const wchar_t* const kDefaults[][2] = {
       {L"AutoZoom", L"1"},      {L"ZoomLevel", L"2.0"},     {L"IdleMode", L"auto"},
       {L"IdleMinSeconds", L"2"}, {L"IdleSpeed", L"4"},       {L"TrimEnds", L"1"},
@@ -751,7 +751,7 @@ PolishResult Polish(const std::wstring& dir, const PolishOptions& o,
 
   say(L"生成 KairoFrame 工程…");
   std::string html;
-  html += "<!doctype html>\n<html><head><meta charset=\"utf-8\">\n<title>ScreenCap polish</title>\n<style>\n";
+  html += "<!doctype html>\n<html><head><meta charset=\"utf-8\">\n<title>KairoCap polish</title>\n<style>\n";
   html += "html,body{margin:0;background:#000}\n";
   // filter:blur(0px) changes nothing visible; it makes KairoFrame hand the footage to the browser frame by frame.
   // Its faster native compositing ("matte") drew some frames of a scaled/panned stage in their initial state
@@ -885,7 +885,7 @@ PolishResult Polish(const std::wstring& dir, const PolishOptions& o,
   }
   const std::wstring kf = FindKairoFrame(o.kairoframe);
   if (kf.empty()) {
-    r.error = "KairoFrame not found (install it, or set KairoFramePath in [polish] of screencap.ini)";
+    r.error = "KairoFrame not found (install it, or set KairoFramePath in [polish] of kairocap.ini)";
     return r;
   }
   wchar_t b[64];
