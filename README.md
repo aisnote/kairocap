@@ -212,3 +212,7 @@ build\kairocap.exe --selftest <输出目录> [--seconds N] [--chunk 秒] [--qual
 - HDR 显示器输出为转换后的 SDR（8 位）。
 - 录音过程中在 Windows 里切换默认设备不会自动跟过去，要重新打开录音（拔掉设备则会自动切换）。
 - 麦克风需要在「设置 → 隐私 → 麦克风」里允许桌面应用访问。
+
+## 许可证
+
+MIT（见 LICENSE）。
